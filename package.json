@@ -1,7 +1,7 @@
 {
   "name": "dsh-session-search",
   "description": "会话全文搜索浮窗 · 给 DeepSeek Harness 侧边栏加一个搜索入口，按关键词搜 DSH 里的全部历史会话（主机端直读 session.jsonl.zstd，零第三方依赖），点击命中可精准定位到那条消息行并高亮。",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -42,7 +42,8 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=22.15.0"
+    "node": ">=22.15.0",
+    "dsh": ">=0.2.3 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0"
   },
   "scripts": {
     "test": "node --test"
