@@ -23,10 +23,8 @@
 **这个插件会读取并展示本机 DSH 的全部历史会话正文。** 会话内容通常是高度私密的，请务必了解：
 
 1. **数据来源**：主机端直接读取 `${DSH_HOME:-~/.dsh}/sessions/**/session.jsonl.zstd`，即你 DSH 的所有会话原文。不上传、不联网、不写入任何新文件（零第三方依赖，只用 Node 内置模块）。
-2. **HTTP 接口**：通过 DSH 的 `ctx.webServer` 暴露 `GET /api/dsh-session-search`，**返回会话正文**。接口加了**回环限制**（`Host` 与 `remoteAddress` 均为 `localhost` / `127.x` / `::1` 才放行，其余 `403`）。
-3. **⚠️ 这只是一层附加防护，不是可靠鉴权。** 请勿把它当成访问控制：
-   - 同一台机器上，任何能访问该端口的进程或网页都可能读到会话内容；
-   - 本地反向代理 / 端口转发可能让**外部请求表现为回环来源**，从而绕过这道检查。
+2. **HTTP 接口**：同源 GET `/api/dsh-session-search`（含空查询）要求 DSH 路由准入 `auth: 'required'`。宿主检查来源与登录凭据，插件在访问日志前再次检查 Peer，缺失或已撤销时拒绝请求。
+3. 额外检查 Host 与远端地址是否均为回环地址。反向代理可能使外部请求看起来来自本机。已认证用户能搜索此 DSH_HOME 下所有会话，未按用户隔离。
 4. 因此务必：
    - **不要**把 DSH Web 暴露到公网或不可信网络（不要用 `--host 0.0.0.0` 之类对外监听）；
    - 在共享电脑上使用前自行评估风险。
@@ -35,9 +33,7 @@
 ## 环境要求
 
 - **Node.js ≥ 22.15.0** —— `zstdDecompressSync`（`node:zlib`）自 **22.15.0** 起提供，且目前仍被标记为**实验性 API**（未来 Node 版本行为可能有变化）。`package.json` 已声明 `engines.node`。
-- **DeepSeek Harness** —— 已在以下宿主上人工验证：
-  - `dsh web` **0.1.x**（`0.1.1-rc.2`，本插件最初开发所针对的版本）
-  - **官方桌面端（DSH Desktop）** 与 0.2+ 的 `dsh web`
+- **DeepSeek Harness**：`>=0.2.3 <0.3.0-0 || >=0.3.0-alpha.1 <0.4.0-0`。排除 0.2.3 的预发布版，包含 0.3.0-alpha.1 起的 0.3.0 预发布版（含 rc.4）。0.4 起待复核。不支持强制豁免版本检查。
 - **浏览器**：Chrome / Edge / Safari / Firefox 最新版
 
 ### 依赖的 DSH 客户端契约
@@ -73,7 +69,7 @@ DSH 对话是**分页懒加载**的（打开会话默认只渲染最新页，历
 
 ## 安装
 
-### 方式一：`dsh plugin add`（推荐，自动注册）
+### `dsh plugin add`（推荐，自动注册）
 
 本插件自带 `dsh.bundle.patch`（指向仓库内的 `cordis.patch.yml`），因此安装时会**自动把插件行 insert 进 profile**，不需要手工编辑 profile 配置。
 
@@ -92,29 +88,6 @@ dsh plugin --profile web add link:~/.dsh/plugins/dsh-session-search
 > `dsh plugin add` 依赖 pnpm。若 `pnpm install` 不认 `link:` 依赖（表现为 "Already up to date"、但 `node_modules` 里没有该包），补一条软链接即可：
 > `ln -snf ~/.dsh/plugins/dsh-session-search ~/.dsh/profiles/web/node_modules/dsh-session-search`
 > 桌面端同理，把 `web` 换成 `desktop`。
-
-### 方式二：纯手动（不依赖 pnpm，兼容老宿主）
-
-```sh
-# 1. 复制插件
-mkdir -p ~/.dsh/plugins
-cp -R dsh-session-search ~/.dsh/plugins/
-
-# 2. symlink 进 profile 的 node_modules（web → desktop 视宿主而定）
-ln -snf ~/.dsh/plugins/dsh-session-search ~/.dsh/profiles/web/node_modules/dsh-session-search
-
-# 3. 重启宿主
-dsh web
-```
-
-若宿主版本较旧、不认 `dsh.bundle.patch`，需手工在 `~/.dsh/profiles/<profile>/cordis.patch.yml` 末尾追加：
-
-```yaml
-- insert:
-    - id: dsh-session-search
-      name: 'dsh-session-search'
-      config: {}
-```
 
 ## 卸载
 
@@ -143,7 +116,7 @@ dsh web
 | 点击后没定位到目标行 | 目标消息仍在更早的分页里（会循环 `loadOlder`，会话极长时较慢）；或 DSH 版本变更导致 DOM 锚点/`loadOlder` 契约变化。主机端日志会有 `[dsh-session-search] ...` 警告。 |
 | 页面左下角红条：`无法切换会话：uiWorkspace.openSession 与 sessions.open 均不可用` | 当前 DSH 两个入口都没有（早于 0.1.x，或晚于 0.2+ 而再次迁移了会话切换）。用 DevTools 找出带 `openSession` 的服务名，按「依赖的 DSH 客户端契约」一节的写法加一条分支。 |
 | 插件列表显示**异常**：`这个包没有声明组合包，不能作为插件管理` | 安装的包缺少 `dsh.bundle.patch` 声明或 `cordis.patch.yml`。本仓库自 **0.1.1** 起已自带这两个东西；若你用的是自制构建产物，请确认它们都在。 |
-| 接口返回 403 | 请求不是回环来源（`Host`/`remoteAddress` 非 `localhost`/`127.x`/`::1`）。这是有意的隐私保护。 |
+| 接口返回 401 / 403 / 503 | 检查登录状态、来源与回环地址限制、宿主认证服务。 |
 | 控制台出现 `会话读取失败，已跳过` | 个别会话文件损坏或格式异常；该会话被跳过，其余不受影响。 |
 
 ## 测试
@@ -154,7 +127,9 @@ dsh web
 node --test        # 或 npm test
 ```
 
-共 **32** 个用例：包括 IPv6 回环判定、非回环拒绝、片段截断、消息锚点，以及以下回归检查：
+设置 `DSH_TEST_MODULES` 指向解包后的 DSH 0.3.0-rc.4 的 node_modules 后运行 `node --test`，可额外运行临时回环 HTTP 和加载预检测试（模拟身份、模拟版本元数据）。默认跳过这两项。
+
+测试包括 IPv6 回环判定、非回环拒绝、片段截断、消息锚点，以及以下回归检查：
 
 - 用压缩事件 fixture 验证旧版与 v4 会话文件发现、v4 优先与去重、多工作区遍历、非目录条目跳过；
 - 用客户端服务替身验证 `uiWorkspace.openSession` 调用、旧 `sessions.open` 分支及缺失服务时报错；这些替身测试不等同于旧版宿主或桌面 UI 的端到端验证；
@@ -168,7 +143,7 @@ node --test        # 或 npm test
 - **回环限制不是鉴权**：见上文「隐私与安全」。
 - **跳转有一段等待**：定位采用**轮询**方式等待目标消息渲染进 DOM（会话越长、目标越靠前，等待越久）；尚未改成 `MutationObserver` 事件驱动。
 - **会话切换入口随 DSH 版本迁移过**：0.1.x 在 `sessions.open`，0.2+ / 桌面端在 `uiWorkspace.openSession`。插件对两者都做了分支，但更早或更晚的版本仍可能失效（见「环境要求」）。
-- **仅在已列出的两个宿主上人工验证过**：`dsh web` `0.1.1-rc.2` 与官方桌面端；其余 DSH 版本未跑过，DOM 锚点契约变化可能导致定位失效。
+- 当前使用 0.3.0-rc.4 宿主模块做集成测试，未覆盖完整桌面登录与 UI。
 
 ## 结构
 
@@ -192,6 +167,10 @@ dsh-session-search/
 - `dsh.bundle.patch` 指向同仓库的 `cordis.patch.yml`，因此 `dsh plugin --profile <name> add <本目录>` 安装时会**自动把插件行 insert 进 profile**，无需手工编辑 profile 的 `cordis.patch.yml`。
 
 ## 更新日志
+
+### 0.1.2（待发布）
+
+- 搜索和会话列表要求 DSH 认证及有效 Peer，保留回环限制，响应禁止缓存。新增宿主版本约束。
 
 ### 0.1.1
 

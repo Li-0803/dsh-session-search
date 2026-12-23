@@ -33,7 +33,7 @@ function fixture(t) {
     await handler({ headers: { host: 'localhost' }, socket: { remoteAddress: '127.0.0.1' }, method: 'GET', url: '/?q=' + encodeURIComponent(query) }, {
       writeHead(value) { status = value },
       end(value) { body = JSON.parse(value) },
-    })
+    }, { signal: new AbortController().signal })
     assert.equal(status, 200, JSON.stringify(body))
     assert.equal(body.ok, true)
     return body
