@@ -4,7 +4,7 @@
 
 <img src="assets/overlay.jpg" alt="搜索浮窗：关键词命中跨会话分组展示，DeepSeek / User 标签与时间戳，命中词高亮" width="720">
 
-*浮窗效果：输入关键词 → 跨会话命中按会话分组、按时间倒序 → 点击任一条即跳转到该消息并高亮。*
+*浮窗效果：输入关键词 → 跨会话命中按会话分组、按时间倒序 → 点击可定位的结果跳转到该消息并高亮。*
 
 ## 功能
 
@@ -16,7 +16,7 @@
 - **无关键词默认界面**：显示所有会话（标题 + 各自一条 User / 一条 DeepSeek 消息样例）；
 - 命中内容**关键词高亮**，只显示命中句附近片段（不一只坨）；
 - **点击命中 → 打开会话 → 自动加载历史分页 → 定位到该条消息行 → 滚动定位 + 高亮几秒**；
-- 跳转后浮窗自动关闭。
+- 跳转后浮窗自动关闭。宿主提供归档列表时，已归档的会话仍可搜索，需先取消归档才能跳转。
 
 ## ⚠️ 隐私与安全（请先读）
 
@@ -41,7 +41,7 @@
 | 用途 | 契约 | 版本差异 |
 | --- | --- | --- |
 | **切换会话** | `uiWorkspace.openSession(sessionId)` | **0.2+ / 桌面端**用这个；**0.1.x** 用 `sessions.open(sessionId)` |
-| **加载历史分页** | `sessions.binding(sessionId).session.loadOlder()` | 未见变化 |
+| **加载历史分页** | 优先调用 `session.loadThrough(seq)` | 不支持该方法或日志缺少序号时，回退到 `loadOlder()` |
 | **定位锚点** | `[data-conversation-scroll]`、`[data-chat-anchor-key]` DOM 属性 | 未见变化 |
 
 > `sessions` 服务在 0.2+ 上只提供 `binding` / `retainInfo` / `scopeOf` / `scope` / `fork` / `push` / `map` / `subagentAddress` / `using` / `sessionOf`，**不再有 `open`**。会话切换被移到了 `uiWorkspace` 服务上。
@@ -113,7 +113,7 @@ dsh web
 | --- | --- |
 | 侧边栏没有 🔍 入口 | 插件没注册或没重启。检查 `cordis.patch.yml` 的 insert 条目与 symlink，然后重启 `dsh web`。 |
 | 搜索无结果 | 会话文件不在 `${DSH_HOME:-~/.dsh}/sessions` 下；或该会话尚无 `user/message`、`assistant/message` 事件。 |
-| 点击后没定位到目标行 | 目标消息仍在更早的分页里（会循环 `loadOlder`，会话极长时较慢）；或 DSH 版本变更导致 DOM 锚点/`loadOlder` 契约变化。主机端日志会有 `[dsh-session-search] ...` 警告。 |
+| 点击后没定位到目标行 | 历史加载失败、消息被折叠或页面尚未渲染。可展开对应步骤后重试。插件不会改跳到其他包含相同关键词的消息。 |
 | 页面左下角红条：`无法切换会话：uiWorkspace.openSession 与 sessions.open 均不可用` | 当前 DSH 两个入口都没有（早于 0.1.x，或晚于 0.2+ 而再次迁移了会话切换）。用 DevTools 找出带 `openSession` 的服务名，按「依赖的 DSH 客户端契约」一节的写法加一条分支。 |
 | 插件列表显示**异常**：`这个包没有声明组合包，不能作为插件管理` | 安装的包缺少 `dsh.bundle.patch` 声明或 `cordis.patch.yml`。本仓库自 **0.1.1** 起已自带这两个东西；若你用的是自制构建产物，请确认它们都在。 |
 | 接口返回 401 / 403 / 503 | 检查登录状态、来源与回环地址限制、宿主认证服务。 |
@@ -141,7 +141,7 @@ node --test        # 或 npm test
 - **快照非增量**：每次搜索都重新读盘，没有缓存或索引。
 - **无请求取消**：连续快速输入时，旧请求可能晚于新请求返回（极端情况下结果短暂不同步）。
 - **回环限制不是鉴权**：见上文「隐私与安全」。
-- **跳转有一段等待**：定位采用**轮询**方式等待目标消息渲染进 DOM（会话越长、目标越靠前，等待越久）；尚未改成 `MutationObserver` 事件驱动。
+- **旧消息跳转**：宿主按事件序号加载时仍可能请求多页历史。旧接口最多回载 80 页。加载后使用 MutationObserver 等待目标行，最多 4 秒，折叠内容可能没有独立锚点。
 - **会话切换入口随 DSH 版本迁移过**：0.1.x 在 `sessions.open`，0.2+ / 桌面端在 `uiWorkspace.openSession`。插件对两者都做了分支，但更早或更晚的版本仍可能失效（见「环境要求」）。
 - 当前使用 0.3.0-rc.4 宿主模块做集成测试，未覆盖完整桌面登录与 UI。
 
@@ -153,7 +153,7 @@ dsh-session-search/
 ├── cordis.patch.yml    # 组合包 patch：把本插件 insert 进 profile 的 roster
 ├── lib/
 │   ├── index.js        # 主机端：读会话文件 + 解压 + 解析 + 全文搜索，暴露 /api/dsh-session-search
-│   └── client.js       # 浏览器端：搜索浮窗 UI + 切换会话 + loadOlder 定位 + 高亮
+│   └── client.js       # 浏览器端：搜索浮窗 UI + 切换会话 + 按序号加载和定位 + 高亮
 ├── assets/
 │   └── overlay.jpg     # README 用的浮窗效果图
 ├── test/
@@ -163,7 +163,7 @@ dsh-session-search/
 ```
 
 - `lib/index.js` 主机端：`node:zlib` 帧解压 JSONL → 解析标题+消息 → 关键词全文搜索；通过 `ctx.webServer` 暴露 `GET /api/dsh-session-search?q=..&party=..`（无关键词时返回全部会话）。
-- `lib/client.js` 浏览器端：React 浮窗（搜索框/对话方筛选/分组渲染/高亮）；点击命中时先**切换会话**（优先 `uiWorkspace.openSession(id)`，回退 `sessions.open(id)`），再循环 `sessions.binding(id).session.loadOlder()` 加载分页 + `[data-chat-anchor-key]` 定位 + `scrollIntoView` + 高亮。
+- `lib/client.js` 浏览器端：切换会话，使用日志事件序号加载历史，在目标会话中按 `data-chat-anchor-key` 定位消息，再滚动和高亮。
 - `dsh.bundle.patch` 指向同仓库的 `cordis.patch.yml`，因此 `dsh plugin --profile <name> add <本目录>` 安装时会**自动把插件行 insert 进 profile**，无需手工编辑 profile 的 `cordis.patch.yml`。
 
 ## 更新日志

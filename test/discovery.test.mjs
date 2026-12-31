@@ -23,7 +23,7 @@ function fixture(t) {
     mkdirSync(dir, { recursive: true })
     const events = [
       { type: 'session/title', data: { title: id } },
-      { type: 'user/message', time: 1, data: { id: 'm1', source: { kind: 'user' }, content: text } },
+      { type: 'user/message', seq: 42, time: 1, data: { id: 'm1', source: { kind: 'user' }, content: text } },
     ]
     writeFileSync(join(dir, name), zstdCompressSync(Buffer.from(events.map(JSON.stringify).join('\n') + '\n')))
     return dir
@@ -54,6 +54,7 @@ for (const name of ['session.jsonl.zstd', 'session.v4.jsonl.zstd', 'session.v3.j
     assert.equal(result.groups.length, 1)
     assert.equal(result.groups[0].sessionId, 'one')
     assert.equal(result.groups[0].msgs[0].text, 'needle')
+    assert.equal(result.groups[0].msgs[0].seq, 42)
     assert.equal(result.groups[0].msgs[0].anchorKey, '13:input-messagem1')
   })
 }

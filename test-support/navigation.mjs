@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 const source = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
 export const metadata = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
-export function mount(services, dom = {}) {
+export function mount(services, dom = {}, globals = {}) {
   let plugin, overlay
   const errors = []
   const document = {
@@ -19,6 +19,7 @@ export function mount(services, dom = {}) {
       plugin = factory(() => ({ createElement: (component, props) => ({ component, props }) }))
     } } },
     document: Object.assign(document, dom), NodeFilter: { SHOW_TEXT: 4 },
+    ...globals,
     requestAnimationFrame: queueMicrotask,
     setTimeout: (fn, ms) => { if (ms < 5000) queueMicrotask(fn) },
     console: { error: (...args) => errors.push(args.join(' ')) },
@@ -44,7 +45,7 @@ export async function verifyJump(id, anchorKey, keyword) {
   const marks = []
   const row = { style: {}, setAttribute() {}, scrollIntoView() { scrolled = true } }
   const scroller = {
-    querySelector: selector => nodes.has(key) && selector.includes(key) ? row : {},
+    querySelector: selector => nodes.has(key) && selector.includes(key) ? row : null,
   }
   const session = {
     getSnapshot: () => ({ chat: { nodes, order: [...nodes.keys()] } }),
